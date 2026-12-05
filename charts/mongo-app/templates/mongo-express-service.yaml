@@ -1,0 +1,13 @@
+{{- if .Values.mongoExpress.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-express
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: mongo-express
+  ports:
+    - port: {{ .Values.mongoExpress.port }}
+      targetPort: {{ .Values.mongoExpress.port }}
+{{- end }}

@@ -1,0 +1,18 @@
+mongo-app {{ .Chart.AppVersion }} installed in namespace {{ .Release.Namespace }}.
+
+Check the resources:
+  kubectl get all,ingress,pvc -n {{ .Release.Namespace }}
+{{- if .Values.ingress.enabled }}
+
+Open the app (with the Docker driver, keep "minikube tunnel" running and add
+"127.0.0.1 {{ .Values.ingress.host }}" to your hosts file):
+  http://{{ .Values.ingress.host }}
+{{- end }}
+{{- if .Values.mongoExpress.enabled }}
+
+Mongo Express (development only):
+  kubectl port-forward -n {{ .Release.Namespace }} svc/mongo-express {{ .Values.mongoExpress.port }}:{{ .Values.mongoExpress.port }}
+  http://localhost:{{ .Values.mongoExpress.port }}
+{{- end }}
+
+The Secret "{{ .Values.secretName }}" is not part of this chart; it must exist before the pods can start.

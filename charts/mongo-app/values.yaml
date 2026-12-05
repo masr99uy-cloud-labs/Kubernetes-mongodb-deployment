@@ -1,0 +1,50 @@
+# Default values for the mongo-app chart.
+# Override them with: helm upgrade --install ... --set app.replicas=3  or  -f my-values.yaml
+
+# Name of the Secret that holds the credentials.
+
+# It is NOT created by this chart: create it with kubectl (see README).
+# Keys used: MONGO_ADMIN_USER, MONGO_ADMIN_PASS, MONGO_EXPRESS_USER, MONGO_EXPRESS_PASS
+secretName: mongo-secret
+
+app:
+  replicas: 2
+  port: 3000
+  image:
+    repository: mathiassilvauy99/my-app
+    tag: latest            # in CI this will be the commit SHA
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+mongodb:
+  # Keep this at 1. With replicas: 2 the StatefulSet would create two
+  # independent databases, not a replica set.
+  replicas: 1
+  image: mongo:8.3
+  storage: 1Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+mongoExpress:
+  enabled: true            # development tool, turn it off outside a lab
+  image: mongo-express:1.0.2
+  port: 8081
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+ingress:
+  enabled: true
+  className: nginx
+  host: my-app.local
