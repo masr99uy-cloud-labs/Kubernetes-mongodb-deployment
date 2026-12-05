@@ -1,6 +1,6 @@
-# Docker Compose App Migrated to Kubernetes (minikube)
+# Docker Compose App Migrated to Kubernetes (minikube + Helm)
 
-My Node.js + MongoDB application, previously run with Docker Compose ([Lab-Docker-Workflow](https://github.com/masr99uy-cloud-labs/Lab-Docker-Workflow)), now running on a local Kubernetes cluster with **minikube**. The application image is the one built and published to Docker Hub by the GitHub Actions workflow of that project.
+My Node.js + MongoDB application, previously run with Docker Compose ([Lab-Docker-Workflow](https://github.com/masr99uy-cloud-labs/Lab-Docker-Workflow)), now running on a local Kubernetes cluster with **minikube**, both as plain manifests and as a **Helm chart**. The application image is the one built and published to Docker Hub by the GitHub Actions workflow of that project.
 
 > **Note:** I built this project after following the four-hour Kubernetes course by TechWorld with Nana, plus other online material. I had already used Claude and ChatGPT in my previous projects. For this one I also added GitHub Copilot for code-level help and to troubleshoot connectivity between the cluster components (for example, the Ingress setup on minikube with the Docker driver on Windows). AI assistants helped me draft and debug the manifests, but I ran and tested everything myself on my own cluster and made sure I understood each command and resource. AI support is a great tool, but understanding what you run matters even more.
 
@@ -38,6 +38,8 @@ flowchart LR
 ## Repository structure
 
 ```
+charts/
+  mongo-app/      Helm chart (templates and values.yaml)
 k8s/
   namespace.yaml
   mongo/          StatefulSet and headless Service for MongoDB
@@ -49,7 +51,7 @@ examples/
 docs/                   Screenshots
 ```
 
-## Run it locally
+## Run it locally (plain manifests)
 
 Requirements: Docker, [minikube](https://minikube.sigs.k8s.io/) and `kubectl`.
 
@@ -96,12 +98,57 @@ kubectl port-forward -n mongo-app svc/mongo-express 8081:8081   # http://localho
 
 The database starts empty. You can populate it with the sample data using `mongosh` or directly through the Mongo Express web interface.
 
+## Deploy with Helm
+
+The same application is also packaged as a **Helm chart** (`charts/mongo-app`). The YAML files in `k8s/` and the chart deploy the same resources, so use one or the other in a namespace, not both.
+
+```bash
+minikube start --driver=docker
+minikube addons enable ingress
+
+# The Secret is created with kubectl and is not part of the chart
+kubectl create namespace mongo-app
+kubectl create secret generic mongo-secret -n mongo-app \
+  --from-literal=MONGO_ADMIN_USER=admin \
+  --from-literal=MONGO_ADMIN_PASS=<your-password> \
+  --from-literal=MONGO_EXPRESS_USER=admin \
+  --from-literal=MONGO_EXPRESS_PASS=<another-password>
+
+helm lint charts/mongo-app
+helm install mongo-app charts/mongo-app -n mongo-app
+kubectl get all,ingress,pvc -n mongo-app
+```
+
+Values can be changed without editing the templates, and every change is a new revision that can be rolled back:
+
+```bash
+helm upgrade mongo-app charts/mongo-app -n mongo-app --set app.replicas=3
+helm upgrade mongo-app charts/mongo-app -n mongo-app --set mongoExpress.enabled=false
+helm history mongo-app -n mongo-app
+helm rollback mongo-app 1 -n mongo-app
+helm uninstall mongo-app -n mongo-app
+```
+
+The access instructions (hosts file, `minikube tunnel`, port forwarding for Mongo Express) are the same as above.
+
+| Value | Default | Purpose |
+|---|---|---|
+| `app.replicas` | `2` | Replicas of the Node.js app |
+| `app.image.repository` / `app.image.tag` | `mathiassilvauy99/my-app` / `latest` | Application image |
+| `mongodb.storage` | `1Gi` | Size of the MongoDB volume |
+| `mongoExpress.enabled` | `true` | Deploy Mongo Express (development only) |
+| `ingress.enabled` / `ingress.host` | `true` / `my-app.local` | Ingress for the app |
+| `secretName` | `mongo-secret` | Name of the existing Secret with the credentials |
+
 ## Screenshots
 
 ![App running on Kubernetes](docs/App-Running.png) 
 ![Kubernetes Resources](docs/Kubectl-Get-All.png) 
 ![Minikube dashboard](docs/Kube-Dashboard.png) 
 ![Ingress and PersistentVolumeClaim](docs/Get-Ingress-PVC.png) 
+![Helm release](docs/Helm-List.png)
+![Helm history](docs/Helm-History.png)  
+
 
 ## Design decisions
 
@@ -112,29 +159,31 @@ The database starts empty. You can populate it with the sample data using `mongo
 - **Two replicas of the app** (it is stateless), to show load balancing, self-healing and rolling updates. MongoDB stays as a single instance: a real replica set would need extra configuration, and setting `replicas: 2` on the StatefulSet would create two independent databases.
 - **Services are internal (`ClusterIP`)**: only the app is exposed, through an **Ingress**; Mongo Express is reached with `kubectl port-forward`, like binding to `127.0.0.1` in Compose.
 - **Mongo Express is for development only.** The official image is deprecated.
+- **Helm chart with the Secret outside of it.** Credentials are never stored in the chart or in `values.yaml`; the chart only references the Secret by name.
+- **Namespace created with `kubectl`, not by the chart.** The templates use `{{ .Release.Namespace }}`, so the chart can be installed in any namespace.
+- **Fixed resource names** (`my-app`, `mongodb`, ...) so the chart matches the plain manifests and this documentation; only one release per namespace is supported.
 
 ## Known limitations and next steps
 
-- The image uses the `latest` tag; Although the CI pipeline already publishes commit-SHA-based image tags, the Kubernetes manifests still need to be updated to use immutable image versions.
+- The image uses the `latest` tag. The CI pipeline already publishes commit-SHA-based image tags, but the manifests and the chart (`app.image.tag`) still need to use immutable image versions.
 - Secrets are only base64-encoded in Kubernetes, not encrypted by default.
 - Turn MongoDB into a replica set (or use an operator) for high availability.
-- Package everything as a **Helm chart** with configurable values.
 - Add **Prometheus** monitoring.
-- Add TLS to the Ingress and a CI job that tests the deployment in a temporary cluster.
+- A GitHub Actions pipeline that lints the chart and tests the deployment in a temporary `kind` cluster.
+- Add TLS to the Ingress.
 
 ## What I learned
 
 Through this project, I gained hands-on experience with Kubernetes and learned how to deploy, configure, and manage a multi-container application.
 
-
 Key learnings:
 
 - **Kubernetes Architecture & Resources:** Understanding how Pods, Deployments, ReplicaSets, StatefulSets, Services, Namespaces, and Ingress work together.
 - **Networking & Service Discovery:** Configuring ClusterIP and Headless Services, understanding internal DNS resolution, and exposing applications through an NGINX Ingress Controller.
-- **Persistent Storage:** Using PersistentVolumeClaims and StatefulSets to provide persistent storage for MongoDB.
+- **Persistent Storage:** Using PersistentVolumeClaims and StatefulSets to provide persistent storage for MongoDB. I also saw that, after deleting and recreating the namespace, minikube's hostPath provisioner reused the same volume directory and the data came back, which is a minikube behaviour and not something to rely on in production.
 - **Configuration & Secrets Management:** Managing environment variables and Kubernetes Secrets.
 - **Application Reliability:** Implementing readiness and liveness probes, resource requests and limits, and multiple application replicas.
-
+- **Helm:** Packaging the manifests as a chart with `values.yaml`, installing and upgrading releases, rolling back to a previous revision, and keeping secrets outside the chart.
 - **Containerization & CI:** Building and publishing Docker images to Docker Hub through GitHub Actions, and rolling out a new image version in the cluster manually with `kubectl rollout restart`.
 - **Troubleshooting:** Diagnosing and resolving networking, configuration, database connectivity, and application deployment issues.
 - **Kubernetes Dashboard:** Monitoring and inspecting cluster resources through the Minikube Dashboard.
