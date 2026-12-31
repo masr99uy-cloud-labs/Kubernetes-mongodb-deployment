@@ -6,3 +6,5 @@ secret.yaml
 *.dump
 GUIA_PASO_A_PASO.md
 
+# Third-party Helm charts downloaded for local reference
+/charts/kube-prometheus-stack/

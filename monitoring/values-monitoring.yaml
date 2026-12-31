@@ -1,3 +1,9 @@
 prometheus:
   prometheusSpec:
     retention: 2d
+
+grafana:
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
